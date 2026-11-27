@@ -1,6 +1,7 @@
-# Bonds of Skyrim — Player Interaction (Alone with G) — SKSE plugin source
+# Bonds of Skyrim — Player Interaction — SKSE plugin source
 
-Source code of `BondsOfSkyrim_Solo.dll`, the SKSE plugin of the addon "Alone with G" of the Skyrim Special Edition mod
+Source code of `BondsOfSkyrim_Solo.dll`, the SKSE plugin of the addon "Bonds of Skyrim - Player Interaction"
+(formerly "Alone with G") of the Skyrim Special Edition mod
 [Bonds of Skyrim](https://www.nexusmods.com/skyrimspecialedition/mods/198013): press G with nobody in sight and a menu
 of your own actions opens (eat, map, train, meditate...).
 
@@ -16,6 +17,9 @@ The DLL is built with [CommonLibSSE-NG](https://github.com/alandtse/CommonLibVR)
 Exception AND GPL-3.0 Linking Exception).
 
 `src/PrismaUI_API.h` is the public API header provided by the PrismaUI author for mods to include, unchanged.
+
+The addon was renamed from "Alone with G" to "Player Interaction" with its version 0.2.8. Only the name of the package
+changed: the DLL, the plugin `BondsOfSkyrim_Solo.esp` and its scripts keep their names, so a game in progress keeps working.
 
 This repository covers the DLL only. The rest of the addon (plugin, scripts, menu page, animations) is distributed on
 Nexus Mods under the permissions shown on the mod page.
