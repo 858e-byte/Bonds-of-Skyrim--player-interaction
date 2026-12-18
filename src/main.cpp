@@ -1,4 +1,4 @@
-// Bonds of Skyrim - Alone with G - BondsOfSkyrim_Solo.dll
+﻿// Bonds of Skyrim - Alone with G - BondsOfSkyrim_Solo.dll
 // Copyright (C) 2026 nozarashi001
 //
 // This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
@@ -13,7 +13,7 @@
 //
 // Built with CommonLibSSE-NG (GPL-3.0-or-later WITH Modding Exception AND GPL-3.0 Linking Exception).
 
-// BondsOfSkyrim_Solo.dll : le menu « seul avec G » (vue PrismaUI AMLS_Solo) et la liste de nourriture du joueur.
+// BondsOfSkyrim_Solo.dll : le menu Â« seul avec G Â» (vue PrismaUI AMLS_Solo) et la liste de nourriture du joueur.
 //
 // Papyrus (script AMLS_Native, fonctions globales)
 //   AMLS_Native.IsLoaded()                -> true (la DLL est la)
@@ -105,6 +105,15 @@ namespace
 		g_prisma->InteropCall(g_view, "amlsOpen", a_data.c_str());
 	}
 
+	// 0.2.24: lines added once the menu is open (Estate's and Laundry Day's: their scripts can be busy for seconds)
+	void AppendUI(RE::StaticFunctionTag*, std::string a_data)
+	{
+		if (!UIReady(nullptr) || a_data.empty()) {
+			return;
+		}
+		g_prisma->InteropCall(g_view, "amlsAppend", a_data.c_str());
+	}
+
 	void CloseUI(RE::StaticFunctionTag*)
 	{
 		CloseView();
@@ -139,6 +148,95 @@ namespace
 			foods.push_back(form);
 		}
 		return foods;
+	}
+
+	// 0.2.9 : les objets divers (MISC) du joueur venus d'un plugin (Farming Day : ses plants et jeunes arbres en pot), par nom ; a_max au plus
+	std::vector<std::int32_t> GetModItems(RE::StaticFunctionTag*, std::string a_plugin, std::int32_t a_max)
+	{
+		std::vector<std::int32_t> out;  // 0.2.9 (test of 27/11: a Form[] came back "mismatched"): FormIDs, Game.GetForm in Papyrus
+		const auto player = RE::PlayerCharacter::GetSingleton();
+		const auto handler = RE::TESDataHandler::GetSingleton();
+		const auto file = handler ? handler->LookupModByName(a_plugin) : nullptr;
+		if (!player || !file || a_max <= 0) {
+			return out;
+		}
+		const auto items = player->GetInventory([file](RE::TESBoundObject& a_obj) {
+			return a_obj.Is(RE::FormType::Misc) && a_obj.GetFile(0) == file;
+		});
+		std::vector<std::pair<std::string, RE::TESForm*>> found;
+		for (const auto& [obj, data] : items) {
+			if (obj && data.first > 0 && obj->GetName() && obj->GetName()[0]) {
+				found.emplace_back(obj->GetName(), obj);
+			}
+		}
+		std::ranges::sort(found, [](const auto& a, const auto& b) { return _stricmp(a.first.c_str(), b.first.c_str()) < 0; });
+		std::string names;
+		for (const auto& [name, form] : found) {
+			if (static_cast<std::int32_t>(out.size()) >= a_max) {
+				break;
+			}
+			out.push_back(static_cast<std::int32_t>(form->GetFormID()));
+			names += (names.empty() ? "" : ", ") + name;
+		}
+		// 0.2.12 (test of 28/11: saplings missing from Garden): what was found, in BondsOfSkyrim_Solo.log
+		logger::info("Garden : {} objets de {} portes ({} gardes) : {}", found.size(), a_plugin, out.size(), names);
+		return out;
+	}
+
+	// 0.2.13 : la forme d'un FormID (Game.GetForm rendait None pour ceux d'un plugin ESL, FarmingDay.esp : Garden sans "Plant:")
+	RE::TESForm* IdToForm(RE::StaticFunctionTag*, std::int32_t a_id)
+	{
+		return RE::TESForm::LookupByID(static_cast<RE::FormID>(a_id));
+	}
+
+	// 0.2.9 : ce que le joueur porte et qui est dans cette liste (les graines que les jardinieres de Hearthfire prennent), par nom
+	std::vector<std::int32_t> GetListItems(RE::StaticFunctionTag*, RE::BGSListForm* a_list, std::int32_t a_max)
+	{
+		std::vector<std::int32_t> out;  // 0.2.9 (test of 27/11: a Form[] came back "mismatched"): FormIDs, Game.GetForm in Papyrus
+		const auto player = RE::PlayerCharacter::GetSingleton();
+		if (!player || !a_list || a_max <= 0) {
+			return out;
+		}
+		const auto items = player->GetInventory([a_list](RE::TESBoundObject& a_obj) { return a_list->HasForm(&a_obj); });
+		std::vector<std::pair<std::string, RE::TESForm*>> found;
+		for (const auto& [obj, data] : items) {
+			if (obj && data.first > 0 && obj->GetName() && obj->GetName()[0]) {
+				found.emplace_back(obj->GetName(), obj);
+			}
+		}
+		std::ranges::sort(found, [](const auto& a, const auto& b) { return _stricmp(a.first.c_str(), b.first.c_str()) < 0; });
+		for (const auto& [name, form] : found) {
+			if (static_cast<std::int32_t>(out.size()) >= a_max) {
+				break;
+			}
+			out.push_back(static_cast<std::int32_t>(form->GetFormID()));
+		}
+		return out;
+	}
+
+	// 0.2.23 (his test of 08/12: the menu's lines took 5 to 7 s, up to 43 s): "Name (count)" of each FormID, read here in one go; Papyrus
+	// asked the game for each name and count, one frame each (Garden alone: about 60 calls)
+	std::vector<std::string> ItemLabels(RE::StaticFunctionTag*, std::vector<std::int32_t> a_ids)
+	{
+		std::vector<std::string> out(a_ids.size());
+		const auto player = RE::PlayerCharacter::GetSingleton();
+		if (!player) {
+			return out;
+		}
+		const auto counts = player->GetInventoryCounts();
+		for (std::size_t i = 0; i < a_ids.size(); i++) {
+			const auto form = RE::TESForm::LookupByID(static_cast<RE::FormID>(a_ids[i]));
+			const auto obj = form ? form->As<RE::TESBoundObject>() : nullptr;
+			if (!obj) {
+				continue;
+			}
+			const auto it = counts.find(obj);
+			const std::int32_t n = it == counts.end() ? 0 : it->second;
+			std::string name = form->GetName() ? form->GetName() : "";
+			std::erase_if(name, [](char c) { return c == '|' || c == '\n'; });
+			out[i] = name + " (" + std::to_string(n) + ")";
+		}
+		return out;
 	}
 
 	// (noms compares sans les majuscules : Papyrus partage ses chaines sans les distinguer)
@@ -262,7 +360,12 @@ namespace
 		a_vm->RegisterFunction("UIReady", "AMLS_Native", UIReady);
 		a_vm->RegisterFunction("OpenUI", "AMLS_Native", OpenUI);
 		a_vm->RegisterFunction("CloseUI", "AMLS_Native", CloseUI);
+		a_vm->RegisterFunction("AppendUI", "AMLS_Native", AppendUI);
 		a_vm->RegisterFunction("GetFoods", "AMLS_Native", GetFoods);
+		a_vm->RegisterFunction("GetModItems", "AMLS_Native", GetModItems);
+		a_vm->RegisterFunction("GetListItems", "AMLS_Native", GetListItems);
+		a_vm->RegisterFunction("IdToForm", "AMLS_Native", IdToForm, true);
+		a_vm->RegisterFunction("ItemLabels", "AMLS_Native", ItemLabels);  // 0.2.13: our lookup, no wait (75 calls in Garden)
 		return true;
 	}
 
